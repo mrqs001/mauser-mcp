@@ -8,24 +8,31 @@ Your agent plans the project. This server supplies catalogue evidence, calculate
 
 ## Run locally
 
-Use Python 3.11 or newer. From this directory run
+Use Python 3.11 or newer. Clone the repository and install the dependencies in a virtual environment.
 
 ```sh
+git clone https://github.com/mrqs001/mauser-mcp.git
+cd mauser-mcp
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python server.py
 ```
 
-With `uv`, use `uv venv .venv` and `uv pip install --python .venv/bin/python -r requirements.txt` for the first two steps. The server waits for MCP messages on standard input. A blank terminal is expected.
+If you use `uv`, replace the last two commands with `uv venv .venv` and `uv pip install --python .venv/bin/python -r requirements.txt`.
 
-For a client using `mcpServers`, replace both absolute paths below with the paths on your machine. The client launches the server itself.
+For Codex, run this from the cloned directory and start a new session.
+
+```sh
+codex mcp add mauser -- "$PWD/.venv/bin/python" "$PWD/server.py"
+```
+
+For a client using `mcpServers`, replace both absolute paths below with the paths on your machine. The client launches the server over stdio.
 
 ```json
 {
   "mcpServers": {
-    "mauser-live": {
-      "command": "/absolute/path/to/mauser-mcp-design/.venv/bin/python",
-      "args": ["/absolute/path/to/mauser-mcp-design/server.py"]
+    "mauser": {
+      "command": "/absolute/path/to/mauser-mcp/.venv/bin/python",
+      "args": ["/absolute/path/to/mauser-mcp/server.py"]
     }
   }
 }
@@ -61,6 +68,10 @@ Pass this to `check_bom` for an [M5Stack Dial](https://mauser.pt/095-5996) and a
 - `complete_channels` lists the individual stores or online channel that have enough of every part. The server never pools stock. Use `"channel":"store","store":"Lisboa"` to focus on one shop, or `"channel":"online"` for delivery.
 - `estimate_eur` is VAT-inclusive and excludes shipping. It stays null if any price is unverified. `priced_subtotal_eur` counts only verified lines. Check `partial`, `unresolved`, per-line warnings and missing quantities before relying on a quote.
 - Inventory can change after `observed_at`. A retailer clock without a date stays separate. The agent still needs to check compatibility, propose alternatives and rerun the bill after any substitutions.
+
+## A suggestion for Mauser.pt
+
+“Can I pick up everything for this build in Porto today?” is a question an AI agent could answer in one request. A useful next step after [autocomplete](https://mauser.pt/api/search/autocomplete?q=shel) would be a documented, read-only API that accepts a list of SKUs and quantities and returns VAT-inclusive prices, order multiples, discounts and timestamped stock by store. Agents could then give shoppers a reliable list with far fewer page requests.
 
 ## Access and tests
 
