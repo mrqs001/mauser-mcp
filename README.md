@@ -1,10 +1,34 @@
 # Mauser MCP · live parts sourcing
 
-An unofficial, read-only MCP design for turning an electronics project into a shopping list at [Mauser.pt](https://mauser.pt/).
+An unofficial, read-only MCP project for turning an electronics project into a shopping list at [Mauser.pt](https://mauser.pt/).
 
 **The design calls Mauser on demand for every search and stock check.** There is no catalogue download, local product index, background sync or cross-request price cache. An agent can keep the shopping list in the user's project. The server discards its working data when each call finishes.
 
-## From a project idea to a list
+## Current release
+
+[server.py](server.py) exposes one tool, `search_products`, over stdio. The [HTTP client](live.py) and [response reader](reader.py) support autocomplete, full text search and “Mostrar Mais”. Search returns listing prices and stock hints. Quantities require a separate product-detail check. Applying filters and sorting, detail retrieval and the other proposed tools remain future work.
+
+The client reproduced the captured OLED search and next page in offline playback. **Live access remains unverified.** Mauser returned HTTP 403 to a fresh request here. Access failures surface as tool errors. The service never loads recordings, imports browser sessions or serves saved results.
+
+### Run locally
+
+Use Python 3.11 or newer. From this directory run
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python server.py
+```
+
+For a stdio client, use the absolute path to the virtual environment's Python interpreter as the command and the absolute path to `server.py` as its sole argument. The process waits for MCP messages on standard input.
+
+| Example arguments | Result |
+| --- | --- |
+| `{"query":"oled","preview":true}` | Short autocomplete candidates, term suggestions, brand and category hints |
+| `{"query":"oled","limit":8}` | First eight products, full search count, facets and next offset |
+| `{"query":"oled","offset":24,"limit":8}` | Fresh search followed by “Mostrar Mais” when needed, then eight distinct products from offset 24 |
+
+## Planned project-to-list workflow
 
 > I want a USB desk robot with a rotating screen, a printed enclosure and minimal soldering. I own a printer and filament. Can I get everything else from one shop for under €60?
 
@@ -23,15 +47,11 @@ An unofficial, read-only MCP design for turning an electronics project into a sh
 | [Search logic](search.py) | Bounded pagination, duplicate handling and optional query suggestions |
 | [Shopping list](shopping.py) and [pricing rules](rules.py) | Executable multi-item calculation with an injected product reader |
 
-**Implementation status** · The search and shopping-list logic are tested with synthetic inputs. The Mauser reader and MCP transport still need implementation. Direct requests to search, product and autocomplete routes received HTTP 403 in the development environment. The public web reader could display product pages. The autocomplete response format remains unverified, so suggestions are disabled by default.
-
 ## Offline tests
 
-Use Python 3.11 or newer. These tests use synthetic observations and require no website connection.
+After installing the requirements, run the tests using synthetic records. No website or HAR files are needed.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install 'jsonschema>=4.18,<5'
 .venv/bin/python -m unittest discover -s tests -v
 ```
 

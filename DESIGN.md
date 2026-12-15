@@ -4,9 +4,9 @@
 
 A local stdio process provides deterministic tools. The calling agent handles project planning, compatibility checks, alternatives and presentation. No model key or customer account is required by the server.
 
-## What the agent gets
+## Current and planned tools
 
-[tools.json](tools.json) is a proposed `tools/list` result. Keep one registry for schema validation and dispatch. All six tools are read-only and contact an external site. Follow the [MCP tools contract](https://modelcontextprotocol.io/specification/latest/server/tools) and return structured facts with concise human-readable summaries.
+[tools.json](tools.json) describes the intended six tools. The running [MCP server](server.py) currently exposes only `search_products` with `query`, `preview`, `limit` and `offset`. Keep one registry for schema validation and dispatch. All six tools are read-only and contact an external site. Follow the [MCP tools contract](https://modelcontextprotocol.io/specification/latest/server/tools) and return structured facts with concise human-readable summaries.
 
 | Tool | Fresh request | Primary result |
 | --- | --- | --- |
@@ -29,13 +29,13 @@ For every response identify the source, UTC observation time, warnings and any p
 
 ## Search and pagination
 
-[Search logic](search.py) operates on verified, normalized result fragments. A future site reader supplies the first page after applying filters and a `more()` callback bound to the same live session. Callers use the existing `search_products` tool. They never supply form data or choose internal routes.
+[Search logic](search.py) operates on verified, normalized result fragments. The [live reader](live.py) supplies the first page and a `more()` callback bound to the same live session. Callers use the existing `search_products` tool. They never supply form data or choose internal routes.
 
 ### Autocomplete
 
-The [autocomplete example](https://mauser.pt/api/search/autocomplete?q=shel) is a candidate for spelling and model-name hints. Keep the optional callback disabled until the response format and normal empty response are verified. Test a partial word, a complete manufacturer code, a Mauser reference and a miss before enabling it.
+With `preview=true`, request [autocomplete](https://mauser.pt/api/search/autocomplete?q=shel) directly and return product candidates, term suggestions, brand and category links, the VAT flag and a separate `suggested_total`. A cart button cannot establish quantity. No pagination or sorting is applied to previews. The ordinary flow uses the full results form and its own count.
 
-Once verified, call it at most once after a successful unfiltered, relevance-ordered first search with an explicit total of zero. This avoids an extra request on every successful product lookup. A filtered miss may simply mean a store lacks stock. Never loosen those constraints silently. Keep up to five short, distinct hints in `query_suggestions`. Leave `products` and `total` unchanged. The agent may choose to issue a fresh search for a suggested term.
+For a confirmed empty first search, the reader requests autocomplete once to obtain optional query hints. This avoids an extra request on every successful product lookup. A filtered miss may simply mean a store lacks stock. Never loosen those constraints silently. Keep up to five short, distinct hints in `query_suggestions`. Leave `products` and `total` unchanged. The agent may choose to issue a fresh search for a suggested term.
 
 The reader must distinguish malformed responses, challenges and denials from valid empty results. Stop on access denial. Never use autocomplete to recover from a denied search or to infer price, stock or the full result count.
 
@@ -43,7 +43,7 @@ The reader must distinguish malformed responses, challenges and denials from val
 
 Opening [index.xhtml](https://mauser.pt/index.xhtml) with a plain GET resolved to the homepage during review. For a live “Mostrar Mais” action, use the result form's current POST action only after checking its origin and route. The observed action is `/index.xhtml`. Carry forward the form's current view state, the discovered pagination control and the partial update targets. Preserve filters, sorting and cookies within the invocation. Parse the returned update, refresh state and re-discover the next control before another POST. Abort on an expired view, missing result fragment, login redirect or challenge. Never hard-code generated control IDs.
 
-Accept both accumulated and incremental card lists. [Synthetic tests](tests/test_search.py) cover both shapes because the live update bodies have not been verified. Merge by exact SKU in first-seen order and replace repeated card values with the newest ones. Stop as soon as the requested window is available. If no new SKU appears, the total changes, the control disappears prematurely or the three-update budget is exhausted, surface a partial result and warning. Do not retry the same cursor indefinitely.
+The captured action returned 48 cards with the first 24 repeated in order. [Synthetic tests](tests/test_search.py) cover accumulated and incremental card lists. Merge by exact SKU in first-seen order and replace repeated card values with the newest ones. Stop as soon as the requested window is available. If no new SKU appears, the total changes, the control disappears prematurely or the three-update budget is exhausted, surface a partial result and warning. Do not retry the same cursor indefinitely.
 
 ### Reader requirements
 
@@ -97,4 +97,4 @@ Example for a USB dial project, assuming the PC has a USB-A port and the user ne
 
 ## Remaining integration checks
 
-The reference calculation accepts a reader callback. Live transport is still open. Verify the supported access route first, including fresh text search, exact SKU resolution and a second category page. Test actual forms, facets, redirects and detail identity. Cover three-decimal pricing, quantity breaks, absent stock and store-only inventory. Finish with a stdio handshake and two consecutive basket checks proving new requests on the second pass. Keep public CI independent of retailer availability.
+The stdio handshake and tool discovery succeeded. Search parsing and request generation passed offline checks using both captures. A fresh request from the development machine received HTTP 403. Verify end-to-end live access before relying on the integration. Verify filtered and sorted exchanges separately before advertising those arguments. Add a product reader for exact SKU identity, order multiples, discounts, VAT, online quantities and store-only inventory before exposing `check_bom`. Keep public CI independent of retailer availability.

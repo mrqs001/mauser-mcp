@@ -17,7 +17,7 @@ def search_window(query: str, *, first: Page, more: Callable[[], Page],
                   sort: str = "relevance") -> dict:
     """Take a bounded window after the reader has applied the requested filters and sort.
 
-    Pass autocomplete only once its response contract is verified. It provides
+    The optional autocomplete callback provides
     query hints on a confirmed empty lookup, never product or stock evidence.
     Access errors from the reader propagate. Nothing here persists across calls.
     """

@@ -61,7 +61,17 @@ These totals overlap. A brand facet can also encompass products outside a simila
 
 ## Technical evidence and remaining limits
 
-The supplied [autocomplete URL](https://mauser.pt/api/search/autocomplete?q=shel) returned a Cloudflare HTML challenge with HTTP 403 to both a command-line client and an isolated Brave Origin session. The web reader could not retrieve the prefix, reference `095-5996`, model code `K130-V11` or product-name queries. No response keys, content type for a successful response, matching rules or result limits were confirmed. A plain GET of [index.xhtml](https://mauser.pt/index.xhtml) redirected to the homepage. The recorded form submissions below provide separate evidence for the pagination route.
+### December search captures
+
+Two user-supplied network traces provided eight successful autocomplete responses and seven successful partial form responses, including a pagination action. The checks read the captures offline. No trace, session token or captured page is required by the server.
+
+- [Autocomplete](https://mauser.pt/api/search/autocomplete?q=shel) returned JSON with `q`, `corrected`, `queries`, `categories`, `brands`, `products`, `total` and `withTaxes`. The nonempty examples returned four product candidates, six suggested queries, three categories and two brands each. The service may return different counts for other queries. Candidates include title, reference, relative link, thumbnail, display price, sales unit and a cart flag. They carry no stock counts.
+- The full search used a form input event posted to [index.xhtml](https://mauser.pt/index.xhtml). XML updates included the result content and refreshed form state. For `ole`, autocomplete reported 103 candidates while the full listing reported 313. For `ol`, the listing explicitly returned no matches while autocomplete still had suggestions. Keep the two scopes separate.
+- For `oled`, both sources reported 103. Autocomplete's four references and prices matched the first four full-search cards. The first page contained 24 distinct cards. The second trace included the actual “Mostrar Mais” action, which returned an updated result form with 48 distinct cards, including the same first 24. Across the 48, 40 asked the user to check stock and eight indicated unavailability. None confirmed a quantity.
+- The request builder matched the decoded fields of all seven recorded submissions when supplied with their immediately preceding form state. Mocked HTTP playback independently checked preview, first-page search and retrieval from offset 24. The reader ignores executable script blocks.
+- A fresh autocomplete request from the new MCP server received HTTP 403. Access to the live site from this environment remains unresolved. The captures establish successful response shapes and pagination behaviour for the sampled queries only.
+
+### Earlier audit
 
 The July 2026 protocol audit covered one retained full catalogue HTML response. The capture has 748 requests across five page states. Of these, 455 went to the CDN and 232 to the main site. Fourteen were XML responses from `POST /index.xhtml`. The 14 response bodies are absent from this capture. Only request fields, response metadata and the retained HTML support the conclusions below. No cookies or request bodies are included here.
 

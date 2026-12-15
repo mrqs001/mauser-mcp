@@ -10,6 +10,7 @@
         "required": ["query"],
         "properties": {
           "query": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S"},
+          "preview": {"type": "boolean", "default": false, "description": "Use autocomplete for candidates only. No paging, filters or sorting."},
           "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
           "filters": {
             "description": "Use values returned in the site facets. A store facet alone cannot confirm a quantity.",
@@ -32,6 +33,8 @@
             "description": "Re-run the search from the live first page and skip this many distinct results."
           }
         },
+        "if": {"required": ["preview"], "properties": {"preview": {"const": true}}},
+        "then": {"properties": {"offset": {"const": 0}, "filters": false, "sort": false}},
         "$defs": {
           "facet": {
             "type": "array",
