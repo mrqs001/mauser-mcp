@@ -1,4 +1,4 @@
-"""Executable design examples for the easy-to-miss Portuguese catalogue cases."""
+"""Price, order multiple and stock rules for the Portuguese catalogue."""
 from decimal import Decimal
 import re
 

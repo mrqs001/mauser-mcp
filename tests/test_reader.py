@@ -4,11 +4,12 @@ import unittest
 from urllib.parse import parse_qs
 
 import httpx
+from bs4 import BeautifulSoup
 from jsonschema import Draft202012Validator
 
 from live import search_products
 from reader import INPUT, STATE, initial_state, parse_autocomplete, parse_listing
-from server import search_spec
+from server import TOOLS
 from shopping import SiteUnavailable
 
 HOME = """<form id="searchForm" action="/index.xhtml">
@@ -28,7 +29,7 @@ def hints():
     }
 
 
-def fragment(ids, state, *, more=False, query="demo"):
+def fragment(ids, state, *, more=False, query="demo", selected=False, sorted_by_price=False, parts=None):
     target = "resultList" if more else "content"
     cards = "".join(f"""
         <div class="showcase-product">
@@ -38,18 +39,28 @@ def fragment(ids, state, *, more=False, query="demo"):
         </div>""" for i in ids)
     count = '<span class="showing-products__count">4</span>' if ids else 'não encontrámos o produto'
     button = f'<a id="resultList:generated_{len(ids)}"><span>Mostrar Mais</span></a>' if 0 < len(ids) < 4 else ""
-    return f"""<partial-response><changes>
-    <update id="{target}"><![CDATA[
-     <form id="resultList" action="/index.xhtml">
+    form = f"""<form id="resultList" action="/index.xhtml">
        <div id="resultList:counter-results">{count}</div>
        <div id="resultList:products-pn-flat" data-search-q="{query}">{cards}</div>
-       <select name="resultList:sort_input"><option value="RELEVANCE" selected>Sort</option></select>
+       <select name="resultList:sortMenu_input"
+          onchange='s:"resultList:sortMenu",u:"resultList:grid,resultList:counter"'>
+         <option value="RELEVANCE" {"" if sorted_by_price else "selected"}>Sort</option>
+         <option value="PRICE_ASC" {"selected" if sorted_by_price else ""}>Asc</option>
+       </select>
        <input type="text" name="resultList:minimum" value="0.025">
-       <div id="filter-group-body-static-BRAND">
-         <input type="checkbox" name="resultList:brand" id="b" value="a"><label for="b">Example (4)</label>
-       </div>
+       <div id="resultList:filters:bb"><div id="filter-group-body-static-BRAND">
+         <input type="checkbox" name="resultList:brand" id="b" value="a" {"checked" if selected else ""}
+             onchange='s:"resultList:brand",u:"resultList:grid,resultList:counter"'>
+         <label for="b">Example (4)</label>
+       </div></div>
        <div id="resultList:pagination-pn">{button}</div>
-     </form>]]></update>
+     </form>"""
+    updates = {target: form}
+    if parts:
+        soup = BeautifulSoup(form, "html.parser")
+        updates = {key: soup.find(id=key) for key in parts}
+    xml = "".join(f'<update id="{key}"><![CDATA[{markup}]]></update>' for key, markup in updates.items())
+    return f"""<partial-response><changes>{xml}
     <update id="page:jakarta.faces.ViewState:1"><![CDATA[{state}]]></update>
     <eval>never_execute()</eval>
     </changes></partial-response>"""
@@ -110,6 +121,51 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(out["products"], [])
         self.assertEqual(out["query_suggestions"], ["demo module"])
 
+    def test_refinements_follow_partial_fragments_and_carry_selection_into_more(self):
+        requests = []
+        def respond(req):
+            if req.method == "GET":
+                return httpx.Response(200, headers={"content-type": "text/html"}, text=HOME)
+            fields = parse_qs(req.content.decode())
+            n = len(requests)
+            requests.append(fields)
+            self.assertEqual(fields[STATE], [("initial", "s1", "s2", "s3")[n]])
+            if n == 0:
+                body = fragment([1, 2], "s1")
+            elif n in (1, 2):
+                self.assertEqual(fields["jakarta.faces.partial.render"], ["resultList:grid resultList:counter"])
+                if n == 1:
+                    self.assertEqual(fields["resultList:brand"], ["a"])
+                else:
+                    self.assertEqual(fields["resultList:sortMenu_input"], ["PRICE_ASC"])
+                keys = ["resultList:products-pn-flat", "resultList:counter-results", "resultList:pagination-pn"]
+                if n == 1:
+                    keys.append("resultList:filters:bb")
+                body = fragment([2, 1], f"s{n+1}", selected=True, parts=keys)
+            else:
+                self.assertEqual(fields["resultList:brand"], ["a"])
+                self.assertEqual(fields["resultList:sortMenu_input"], ["PRICE_ASC"])
+                body = fragment([2, 1, 3, 4], "s4", more=True, selected=True, sorted_by_price=True)
+            return httpx.Response(200, headers={"content-type": "text/xml"}, text=body)
+        out = run(respond, filters={"brands": ["a"]}, sort="price_asc", offset=2, limit=2)
+        self.assertEqual(len(requests), 4)
+        self.assertEqual(out["products"][0]["sku"], "000-0003")
+        self.assertTrue(out["facets"]["brands"][0]["selected"])
+
+    def test_unknown_or_dropped_facet_is_an_error(self):
+        form = fragment([1, 2], "s")
+        for token, error in (("bad", "unknown_brands_filter"), ("a", "unconfirmed_brands_filter")):
+            replies = iter([httpx.Response(200, headers={"content-type": "text/html"}, text=HOME),
+                            httpx.Response(200, headers={"content-type": "text/xml"}, text=form),
+                            httpx.Response(200, headers={"content-type": "text/xml"},
+                                           text=fragment([1, 2], "s2", more=True))])
+            with self.assertRaisesRegex(ValueError, error):
+                run(lambda req: next(replies), filters={"brands": [token]})
+
+    def test_explicit_filtered_miss_is_empty(self):
+        body = fragment([], "s").replace("não encontrámos o produto", "Nenhum produto corresponde aos filtros.")
+        self.assertEqual(parse_listing(body, "demo").page.total, 0)
+
     def test_denial_redirect_and_challenge_are_errors(self):
         for status in (403, 429, 302, 200):
             with self.assertRaises(SiteUnavailable):
@@ -132,9 +188,10 @@ class ReaderTests(unittest.TestCase):
                 parse_autocomplete(json.dumps(data), "demo")
 
     def test_live_schema_exposes_only_verified_controls(self):
-        v = Draft202012Validator(search_spec().inputSchema)
+        v = Draft202012Validator(TOOLS["search_products"].inputSchema)
         self.assertTrue(v.is_valid({"query": "abc", "preview": True}))
         self.assertTrue(v.is_valid({"query": "abc", "offset": 24}))
-        for invalid in ({"preview": True, "offset": 1}, {"filters": {}}, {"sort": "relevance"},
+        self.assertTrue(v.is_valid({"query": "abc", "filters": {"stores": ["Example"]}, "sort": "price_asc"}))
+        for invalid in ({"preview": True, "offset": 1}, {"preview": True, "filters": {}}, {"sort": "invalid"},
                         {"transport": "arbitrary"}):
             self.assertFalse(v.is_valid({"query": "abc", **invalid}))

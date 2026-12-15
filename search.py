@@ -72,6 +72,8 @@ def search_window(query: str, *, first: Page, more: Callable[[], Page],
         warning = "missing_pagination"
     has_more = len(seen) > target or (len(seen) == target and page.has_more
                                      and (total is None or total > target))
+    if has_more and target > 72 and not warning:
+        warning = "offset_limit"
     return {
         "products": list(seen.values())[offset:target],
         "total": total,

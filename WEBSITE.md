@@ -4,7 +4,7 @@ Reviewed 15 December 2026. All counts describe observations. Page captures came 
 
 ## Historical coverage study
 
-The sitemap counts below were measured once during research. The proposed server works entirely from live searches and detail pages. It has no sitemap dependency.
+The sitemap counts below were measured once during research. The server works entirely from live searches and detail pages. It has no sitemap dependency.
 
 [Mauser's robots file](https://mauser.pt/robots.txt) points to a [sitemap index](https://mauser.pt/sitemap.xml). I fetched the three published XML documents and parsed the primary Portuguese `loc` in each URL record. Alternate-language links and image locations refer to the same entry. Counting them as products would inflate coverage.
 
@@ -69,7 +69,13 @@ Two user-supplied network traces provided eight successful autocomplete response
 - The full search used a form input event posted to [index.xhtml](https://mauser.pt/index.xhtml). XML updates included the result content and refreshed form state. For `ole`, autocomplete reported 103 candidates while the full listing reported 313. For `ol`, the listing explicitly returned no matches while autocomplete still had suggestions. Keep the two scopes separate.
 - For `oled`, both sources reported 103. Autocomplete's four references and prices matched the first four full-search cards. The first page contained 24 distinct cards. The second trace included the actual “Mostrar Mais” action, which returned an updated result form with 48 distinct cards, including the same first 24. Across the 48, 40 asked the user to check stock and eight indicated unavailability. None confirmed a quantity.
 - The request builder matched the decoded fields of all seven recorded submissions when supplied with their immediately preceding form state. Mocked HTTP playback independently checked preview, first-page search and retrieval from offset 24. The reader ignores executable script blocks.
-- A fresh autocomplete request from the new MCP server received HTTP 403. Access to the live site from this environment remains unresolved. The captures establish successful response shapes and pagination behaviour for the sampled queries only.
+- The initial HTTP client encountered HTTP 403 on a fresh autocomplete request. The direct client was tested separately after the capture analysis.
+
+### Live integration check
+
+The [direct client](transport.py) completed a live stdio run of all six tools on 15 December 2026. Checks covered autocomplete, an in-stock search sorted by price with offset 24, the second Maker page, a product detail and a two-line bill. Separate calls verified store and brand filters, a promotion, cross-department navigation to Servos and a bill containing order multiples and quantity discounts. These observations apply to the sampled routes and time of the test.
+
+The site uses different messages for an empty search and an empty filtered result. Both are recognized. An empty filtered result keeps its constraints. Product forms can also contain recommended items with their own prices and identifiers. The reader scopes sale terms and stock to the primary product.
 
 ### Earlier audit
 
@@ -77,7 +83,7 @@ The July 2026 protocol audit covered one retained full catalogue HTML response. 
 
 - The retained leaf page yielded 16 parsed references against a declared 16, seven stores, seven brands, two category tokens and five sort choices. The sorts were relevance, new arrivals, ascending price, descending price and best sellers.
 - The recorded browser sent Jakarta Faces partial form requests with view state, source, execute and render targets. Four "more" requests showed growing response sizes from 331,650 to 754,694 bytes. A slider submission changed the lower bound and two checkbox submissions toggled the stock token. Sizes alone cannot prove the contents of those XML updates.
-- Direct HTTPS probes of search and product detail routes both returned HTTP 403 from the development machine. The public web reader could display product pages with online and store-level quantities. Search access and the HTML reader require independent integration checks. A failed request cannot establish that an item is unavailable.
+- Direct HTTPS probes of search and product detail routes both returned HTTP 403 from the development machine. The public web reader could display product pages with online and store-level quantities. A failed request cannot establish that an item is unavailable.
 - The synthetic tests guard against two-decimal truncation, suffix loss and substring matching where `Sem stock` could be mistaken for an available item. They also cover missing quantities, duplicate lines and stock changing between calls.
 
 ## Publication boundary

@@ -1,16 +1,12 @@
 # Mauser MCP · live parts sourcing
 
-An unofficial, read-only MCP project for turning an electronics project into a shopping list at [Mauser.pt](https://mauser.pt/).
+An unofficial, read-only MCP server for [Mauser.pt](https://mauser.pt/). Give your agent a project brief, compare real components and check whether one store can supply the whole shopping list.
 
-**The design calls Mauser on demand for every search and stock check.** There is no catalogue download, local product index, background sync or cross-request price cache. An agent can keep the shopping list in the user's project. The server discards its working data when each call finishes.
+> I want a USB volume dial for my PC with a 3D-printed enclosure. I have a printer and filament, and I'd like to avoid soldering. Find a board with a rotary encoder, check whether it comes with a USB data cable, and give me a shopping list under €60 with pickup options.
 
-## Current release
+Your agent plans the project. This server supplies catalogue evidence, calculates what to order and checks availability. It needs no model, API key, account or browser profile. It cannot reserve stock or place orders.
 
-[server.py](server.py) exposes one tool, `search_products`, over stdio. The [HTTP client](live.py) and [response reader](reader.py) support autocomplete, full text search and “Mostrar Mais”. Search returns listing prices and stock hints. Quantities require a separate product-detail check. Applying filters and sorting, detail retrieval and the other proposed tools remain future work.
-
-The client reproduced the captured OLED search and next page in offline playback. **Live access remains unverified.** Mauser returned HTTP 403 to a fresh request here. Access failures surface as tool errors. The service never loads recordings, imports browser sessions or serves saved results.
-
-### Run locally
+## Run locally
 
 Use Python 3.11 or newer. From this directory run
 
@@ -20,41 +16,66 @@ python3 -m venv .venv
 .venv/bin/python server.py
 ```
 
-For a stdio client, use the absolute path to the virtual environment's Python interpreter as the command and the absolute path to `server.py` as its sole argument. The process waits for MCP messages on standard input.
+With `uv`, use `uv venv .venv` and `uv pip install --python .venv/bin/python -r requirements.txt` for the first two steps. The server waits for MCP messages on standard input. A blank terminal is expected.
 
-| Example arguments | Result |
-| --- | --- |
-| `{"query":"oled","preview":true}` | Short autocomplete candidates, term suggestions, brand and category hints |
-| `{"query":"oled","limit":8}` | First eight products, full search count, facets and next offset |
-| `{"query":"oled","offset":24,"limit":8}` | Fresh search followed by “Mostrar Mais” when needed, then eight distinct products from offset 24 |
+For a client using `mcpServers`, replace both absolute paths below with the paths on your machine. The client launches the server itself.
 
-## Planned project-to-list workflow
+```json
+{
+  "mcpServers": {
+    "mauser-live": {
+      "command": "/absolute/path/to/mauser-mcp-design/.venv/bin/python",
+      "args": ["/absolute/path/to/mauser-mcp-design/server.py"]
+    }
+  }
+}
+```
 
-> I want a USB desk robot with a rotating screen, a printed enclosure and minimal soldering. I own a printer and filament. Can I get everything else from one shop for under €60?
+## Live tools
 
-1. The agent turns the brief into requirements, identifies what the user already owns and separates required parts from optional upgrades.
-2. It searches Mauser, opens promising product pages and checks dimensions, interfaces, power, package contents and links to manufacturer documentation. A USB cable needs a data rating for this example. The agent should confirm the PC connector.
-3. It submits the chosen references and quantities to `check_bom`. Every distinct reference gets a fresh detail check. The response distinguishes online availability from each store, applies sales multiples and discounts and reports missing information.
-4. The agent returns a linked shopping list with a reason for each part, quantity, unit and line prices, VAT basis, subtotal, pickup options, missing parts, assumptions and proposed alternatives. It should recheck any replacement. A full basket means enough stock for the listed references. The agent still has to verify that the design works.
+| Tool | Example arguments | Use |
+| --- | --- | --- |
+| `mauser_status` | `{}` | Check access to the homepage and search form |
+| `list_categories` | `{}` or `{"parent":"/desenvolvimento-e-maker"}` | Discover departments and child paths |
+| `browse_category` | `{"path":"/desenvolvimento-e-maker","page":2}` | Inspect a category, its products, facets and adjacent pages |
+| `search_products` | `{"query":"oled","filters":{"in_stock":true},"sort":"price_asc","limit":8}` | Search listings, then reuse the returned facet values and `next_offset` |
+| `get_product` | `{"sku_or_url":"095-5996"}` | Verify specs, contents, documentation, prices, unit, discounts and per-location stock |
+| `check_bom` | See the bill below | Recheck every distinct SKU, calculate costs and identify where the entire list is available |
 
-## What exists here
+Use `{"query":"shel","preview":true}` with `search_products` for autocomplete. Its suggestions and count can differ from the full search. Full search supports brand, category, store, in-stock and promotion filters. Use up to 20 results per call and offsets from 0 to 72. At the limit, narrow the search or browse category pages. A listing's stock hint cannot confirm a quantity.
 
-| File | Purpose |
-| --- | --- |
-| [Website audit](WEBSITE.md) | Historical coverage measurements and real catalogue edge cases |
-| [Server design](DESIGN.md) | Live request flow, product fields, failure handling and agent workflow |
-| [Tool definitions](tools.json) | Proposed input schemas for six read-only tools |
-| [Search logic](search.py) | Bounded pagination, duplicate handling and optional query suggestions |
-| [Shopping list](shopping.py) and [pricing rules](rules.py) | Executable multi-item calculation with an injected product reader |
+## Example shopping list
 
-## Offline tests
+Pass this to `check_bom` for an [M5Stack Dial](https://mauser.pt/095-5996) and a [USB-A to USB-C data cable](https://mauser.pt/047-6021). Check the PC's connector and the kit contents first.
 
-After installing the requirements, run the tests using synthetic records. No website or HAR files are needed.
+```json
+{
+  "lines": [
+    {"sku": "095-5996", "quantity": 1, "unit": "und"},
+    {"sku": "047-6021", "quantity": 1, "unit": "und"}
+  ]
+}
+```
+
+- Up to 12 input lines. Use `und` for one listed sales unit, including a pack, and `m` for whole metres. Duplicate SKUs merge before rounding to order multiples and applying quantity tiers.
+- `complete_channels` lists the individual stores or online channel that have enough of every part. The server never pools stock. Use `"channel":"store","store":"Lisboa"` to focus on one shop, or `"channel":"online"` for delivery.
+- `estimate_eur` is VAT-inclusive and excludes shipping. It stays null if any price is unverified. `priced_subtotal_eur` counts only verified lines. Check `partial`, `unresolved`, per-line warnings and missing quantities before relying on a quote.
+- Inventory can change after `observed_at`. A retailer clock without a date stays separate. The agent still needs to check compatibility, propose alternatives and rerun the bill after any substitutions.
+
+## Access and tests
+
+The [direct client](transport.py) uses `curl_cffi` with the Chrome profile and proxies disabled. Each call opens a fresh anonymous session. The server keeps no catalogue, price cache, cookies across calls or saved searches. Only public Mauser pages and the site's search form are requested. Images and documents are returned as links. An HTTP denial, challenge or rate limit stops further requests in that operation. A basket keeps completed lines and marks remaining products unchecked.
+
+Run the offline suite with synthetic data.
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The tests cover repeat calls with changing inventory, exact references and variants, duplicate lines, order multiples, discounts, per-store shortages, missing quantities, invalid URLs, partial failures and the proposed input schemas.
+Run the optional [live smoke test](tests/smoke_live.py) to start the server over stdio and exercise all six tools. It contacts Mauser and depends on the sample items and category still existing.
 
-The project has no account, checkout or automatic ordering features. Keep retailer content, personal settings and HTTP captures out of source control.
+```sh
+.venv/bin/python tests/smoke_live.py
+```
+
+See the [tool schemas](tools.json), [implementation notes](DESIGN.md) and [website audit](WEBSITE.md). Keep captures, private settings and catalogue data out of source control.

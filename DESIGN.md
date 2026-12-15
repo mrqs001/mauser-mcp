@@ -4,20 +4,20 @@
 
 A local stdio process provides deterministic tools. The calling agent handles project planning, compatibility checks, alternatives and presentation. No model key or customer account is required by the server.
 
-## Current and planned tools
+## Live tools
 
-[tools.json](tools.json) describes the intended six tools. The running [MCP server](server.py) currently exposes only `search_products` with `query`, `preview`, `limit` and `offset`. Keep one registry for schema validation and dispatch. All six tools are read-only and contact an external site. Follow the [MCP tools contract](https://modelcontextprotocol.io/specification/latest/server/tools) and return structured facts with concise human-readable summaries.
+[tools.json](tools.json) defines the six tools exposed by the [MCP server](server.py). The server checks the registry against its handlers at startup and validates arguments before dispatch. It returns structured data over stdio. All six tools are read-only and contact the public site.
 
 | Tool | Fresh request | Primary result |
 | --- | --- | --- |
 | `search_products` | Search by terms, model, brand or exact reference. Optional filters, sort, offset and limit. | Candidate names, references, URLs, brief specifications, listing prices, sale units and stock hints when present. Include total, applied filters, available facets and next offset. |
 | `list_categories` | Open the homepage or a selected parent. | Current category names and paths, including menu links across departments. |
 | `browse_category` | Open a category page. The second Maker page maps to `{"path":"/desenvolvimento-e-maker","page":2}`. | Child links, products, facets, result count and adjacent page numbers. |
-| `get_product` | Fetch the canonical product URL or resolve the exact SKU using a fresh search first. | Identity, sale terms, stock by channel, technical facts, package contents, documents and source metadata. |
+| `get_product` | Fetch the canonical product URL or resolve the exact SKU through its short path and verify the canonical destination. | Identity, sale terms, stock by channel, technical facts, package contents, documents and source metadata. |
 | `check_bom` | Reopen each distinct product. Default to `all`, optionally focus on `online` or one `store`. | Line quantities, applied tiers, prices, stock counts, shortages and whole-basket coverage by channel. |
 | `mauser_status` | Check the homepage on demand. | Tested route, time and result. Search and detail availability stay unverified by this probe. |
 
-For every response identify the source, UTC observation time, warnings and any partial result. Distinguish the fetch time from `stock_time_label`, the retailer's displayed clock. A clock without a date cannot establish when the stock was measured. Preserve leading zeros and suffixes in references.
+Successful calls include a source and UTC observation time. Check warnings and partial flags on searches, products and bills. Distinguish the fetch time from `stock_time_label`, the retailer's displayed clock. A clock without a date cannot establish when the stock was measured. Preserve leading zeros and suffixes in references.
 
 ### Agent workflow
 
@@ -45,7 +45,7 @@ Opening [index.xhtml](https://mauser.pt/index.xhtml) with a plain GET resolved t
 
 The captured action returned 48 cards with the first 24 repeated in order. [Synthetic tests](tests/test_search.py) cover accumulated and incremental card lists. Merge by exact SKU in first-seen order and replace repeated card values with the newest ones. Stop as soon as the requested window is available. If no new SKU appears, the total changes, the control disappears prematurely or the three-update budget is exhausted, surface a partial result and warning. Do not retry the same cursor indefinitely.
 
-### Reader requirements
+### Search validation
 
 - Start from the live search page with the current query. Scope candidates to the result container. Treat a card's stock as a hint. Preserve model distinctions, voltage, connector gender and package counts. Never treat a fuzzy match or an alternative SKU as the requested product.
 - Discover facet names and values from the page. Return `{value,label,count,selected}` for each option. Validate submitted tokens against this response. Verify that every requested filter and sort was applied. Return an explicit unsupported-filter error when the site cannot apply it.
@@ -56,13 +56,13 @@ The captured action returned 48 cards with the first 24 repeated in order. [Synt
 
 Expose detailed facts when the page supplies them. A missing field stays unknown. Preserve enough context for the agent to make a technical comparison without copying whole pages.
 
-| Group | Proposed fields and interpretation |
+| Group | Returned fields and interpretation |
 | --- | --- |
-| Identity | Exact Mauser SKU, canonical URL, name, brand, manufacturer part number, EAN, condition, variant and breadcrumbs. Check heading, reference and any structured product record for conflicts. |
-| Pricing | Currency, decimal strings, VAT basis and rate, base sale price, sale unit, minimum, step, pack contents, quantity breaks, promotion and expiry when shown. Keep savings and reference prices separate. |
+| Identity | Exact Mauser SKU, canonical URL, name, brand, manufacturer part number, EAN, condition and breadcrumbs. Check heading, reference and any structured product record for conflicts. |
+| Pricing | Currency, decimal strings, VAT basis and rate, base sale price, sale unit, step, pack description when recognized, quantity breaks, promotional text and a separate reference price when shown. A missing or ambiguous price cannot produce a complete bill. |
 | Supply | Online and a separate row per reported store with normalized state, nullable quantity, retailer stock clock, lead time and warnings. Never derive online inventory by adding stores. |
-| Technical details | Ordered `{section,key,value,unit,source_url}` facts. Preserve repeated labels, typical and maximum values, sleep and active current, device and packaging dimensions. Include voltage, logic levels, interfaces, pins, mountings and protocols where stated. |
-| Supporting information | Included parts, missing accessories when explicitly stated, related links, product images, manufacturer pages, datasheets, manuals and drawings. Return links without fetching arbitrary documents. |
+| Technical details | Ordered `{section,key,value}` facts with units in the value, plus technical notes. Sections distinguish repeated labels such as device and package dimensions. All refer to the product URL. |
+| Supporting information | Included parts when labelled, image links, documentation links and videos. Return links without fetching arbitrary documents. |
 
 Use `available`, `unavailable`, `special_order` or `unknown`. An explicit sold-out row gives zero sellable units even when the displayed count is negative. Flag anomalous input. `Ver stock` on its own does not verify supply. `Em stock` without a count cannot guarantee a requested quantity. A missing location is unknown.
 
@@ -80,10 +80,10 @@ Example for a USB dial project, assuming the PC has a USB-A port and the user ne
 }
 ```
 
-[shopping.py](shopping.py) and [rules.py](rules.py) implement the calculation. The site adapter must supply one freshly verified `Product` per distinct item. A product record contains already separated stock labels, a verified source URL and observation time, confirmed sale unit and step, and an optional map from quantity thresholds to VAT-inclusive EUR decimal prices.
+[shopping.py](shopping.py) and [rules.py](rules.py) implement the calculation. The [site adapter](product.py) supplies one freshly verified `Product` per distinct item. A product record contains already separated stock labels, a verified source URL and observation time, confirmed sale unit and step, and an optional map from quantity thresholds to VAT-inclusive EUR decimal prices.
 
 1. Validate up to 12 input lines and merge identical references before rounding. Reject combined quantities over 10,000, conflicting URLs and mixed units before any lookup. Sales units are whole metres or listed units, which can be packs. For an ambiguous pack, ask for clarification. If one set contains ten wires, one set is a single sales unit.
-2. Validate returned reference and URL. If the step or unit is unknown, withhold order quantity, cost and coverage. If a separate minimum or other condition cannot be represented by the step, the adapter must withhold the step until support is added.
+2. Validate returned reference and URL. If the step or unit is unknown, withhold order quantity, cost and coverage. The reader uses a step of one for units and metres unless the multiple marker appears. An unreadable multiple blocks the quote. Other purchasing restrictions may surface at checkout.
 3. Round up to a permitted multiple. Compare the resulting quantity with each channel independently. Select the highest qualifying price tier. Preserve fractional cents until the subtotal, then round half-up to cents. Exclude shipping, payment fees and checkout adjustments.
 4. Each line contains its URL, observation time, order quantity, extras, tier, price and channel-level `quantity`, `coverage` and `missing` when available. Coverage is `enough`, `short`, `special_order` or `unknown`. A known shortage or special order makes that channel `incomplete`. Otherwise any unknown makes it `unknown`. Only a channel covering every item is `complete`. A requested store missing on every page is still reported as unknown.
 5. The response includes `coverage` by channel, `complete_channels`, `pricing_complete`, `priced_subtotal_eur` and `estimate_eur`. A price gap leaves the estimate null. Verified stock can still be useful. A priced list can have no complete supply option. Report missing items even when the subtotal is within budget.
@@ -95,6 +95,8 @@ Example for a USB dial project, assuming the PC has a USB-A port and the user ne
 - Keep one active request at a time, pace requests and respect retry instructions. Use bounded timeouts and a per-call budget. On a challenge or HTTP 403 report `site_unavailable`. Surface throttling, malformed pages and identity conflicts separately. Never silently replace failed checks with old results.
 - Redact requests, credentials, cookies and page contents from logs. Keep product text inert. No customer accounts, upload, checkout, inventory reservation or automatic substitutions. The server persists no project or retailer data. A host application may retain its conversation under its own settings.
 
-## Remaining integration checks
+## Runtime and verification
 
-The stdio handshake and tool discovery succeeded. Search parsing and request generation passed offline checks using both captures. A fresh request from the development machine received HTTP 403. Verify end-to-end live access before relying on the integration. Verify filtered and sorted exchanges separately before advertising those arguments. Add a product reader for exact SKU identity, order multiples, discounts, VAT, online quantities and store-only inventory before exposing `check_bom`. Keep public CI independent of retailer availability.
+[transport.py](transport.py) uses a direct curl_cffi Chrome session for each invocation. It disables environment and explicit proxy routing, disables automatic redirects and passes only the required form headers to the session. HTTPX handles request encoding and the synthetic test transport. The server serializes tool calls. Each session spaces request starts by one second, uses a 12-second request timeout, stops starting requests after 55 seconds and rejects bodies larger than 4 MB.
+
+The [offline suite](tests) exercises synthetic responses, redirect boundaries, filter and pagination state, partial bills and changing inventory. The optional [stdio smoke test](tests/smoke_live.py) starts a separate server process and exercises all six tools against Mauser. It requires live catalogue access. The earlier capture analysis is documented in the [audit](WEBSITE.md).

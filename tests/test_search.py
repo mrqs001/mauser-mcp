@@ -54,6 +54,12 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(result["warnings"], ["page_budget"])
         self.assertEqual(len(result["products"]), 4)
 
+    def test_offset_limit_is_reported_when_more_results_exist(self):
+        first = page(*(str(n) for n in range(96)), total=100)
+        result = search_window("test", first=first, more=self.fail, offset=72, limit=20)
+        self.assertEqual(result["warnings"], ["offset_limit"])
+        self.assertIsNone(result["next_offset"])
+
     def test_denial_stops_without_an_alternate_request(self):
         def denied():
             raise SiteUnavailable

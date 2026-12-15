@@ -1,4 +1,4 @@
-"""Request-scoped check_bom reference logic. Inject a fresh, verified detail reader."""
+"""Request-scoped check_bom calculations with a fresh, verified detail reader."""
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
@@ -21,10 +21,15 @@ class Product:
     stores: dict[str, str]
     stock_time_label: str | None = None
     pack_contents: str | None = None
+    warnings: tuple[str, ...] = ()
 
 
 class SiteUnavailable(Exception):
     """Stop the operation on access denial, a challenge, a timeout or a rate limit."""
+
+
+class UnverifiedProduct(ValueError):
+    """A missing or inconsistent product affects only one line of a bill."""
 
 
 def matches(sku: str, url: str) -> bool:
@@ -55,7 +60,8 @@ def merge(lines: list[dict]) -> dict[str, dict]:
 
 def assess(line: dict, item: Product) -> None:
     line.update(name=item.name, url=item.url, observed_at=item.observed_at,
-                stock_time_label=item.stock_time_label, pack_contents=item.pack_contents)
+                stock_time_label=item.stock_time_label, pack_contents=item.pack_contents,
+                warnings=list(item.warnings))
     if item.unit != line["unit"]:
         line["issue"] = "unit_unverified"
         return
@@ -101,9 +107,13 @@ def check_bom(lines: list[dict], *, fetch_product: Callable[[str], Product | Non
             continue
         try:
             item = fetch_product(line.get("url", sku))
-        except SiteUnavailable:
+        except UnverifiedProduct as exc:
+            line["issue"] = str(exc)
+            continue
+        except SiteUnavailable as exc:
             halted = True
             line["issue"] = "site_unavailable"
+            line["reason"] = str(exc) or "site_unavailable"
             continue
         if item is None:
             line["issue"] = "unverified"
@@ -117,8 +127,11 @@ def check_bom(lines: list[dict], *, fetch_product: Callable[[str], Product | Non
     rows = list(grouped.values())
     if channel == "all":
         channels = ["online", *sorted(locations)]
+    elif channel == "store":
+        channels = [next((key for key in locations if key.casefold() == store.strip().casefold()),
+                         store.strip())]
     else:
-        channels = [store if channel == "store" else "online"]
+        channels = ["online"]
     summary = {key: summarize(rows, key) for key in channels}
     complete = all(line["line_eur"] is not None for line in rows)
     subtotal = sum((Decimal(row["line_eur"]) for row in rows if row["line_eur"] is not None),
@@ -129,6 +142,7 @@ def check_bom(lines: list[dict], *, fetch_product: Callable[[str], Product | Non
         "pricing_complete": complete, "priced_subtotal_eur": amount,
         "estimate_eur": amount if complete else None, "coverage": summary,
         "complete_channels": [k for k, result in summary.items() if result == "complete"],
+        "unresolved": [{"sku": row["sku"], "issue": row["issue"]} for row in rows if "issue" in row],
         "partial": (channel == "all" and missing_stores) or any("issue" in row or any(
             row["stock"].get(k, {}).get("coverage", "unknown") == "unknown" for k in channels
         ) for row in rows),

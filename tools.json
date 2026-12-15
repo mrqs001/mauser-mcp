@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "search_products",
-      "description": "Search Mauser.pt now by description, model, brand or reference. Use returned facet tokens to refine. Listing stock hints need a detail check.",
+      "description": "Search the live Mauser.pt catalogue by description, model, brand or reference. Pass facet values back verbatim. Repeat the same query, filters and sort with next_offset for more. Use preview for autocomplete. Confirm quantities with get_product.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
@@ -72,7 +72,7 @@
     },
     {
       "name": "get_product",
-      "description": "Fetch a fresh product page. Verify identity, compatibility evidence, contents, manual links, sales terms, online quantity and stock by location. Report unknowns and observation time.",
+      "description": "Look up an exact Mauser SKU or its product URL. Returns specifications, package contents, document links, sale unit, discounts, online availability and store quantities when listed. Inspect warnings and unknowns before choosing parts.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
@@ -89,7 +89,7 @@
     },
     {
       "name": "check_bom",
-      "description": "Recheck a shopping list live. Merge duplicate references, apply order multiples and price tiers, and find which individual stores and online channel can supply the entire list. Purchases and substitutions are excluded.",
+      "description": "Recheck up to 12 shopping list lines live. Combines duplicate SKUs, rounds to sale multiples and applies quantity discounts. Check complete_channels, shortages and unresolved lines before quoting the VAT-inclusive estimate. Excludes delivery. Makes no purchases.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
@@ -107,7 +107,7 @@
               "properties": {
                 "sku": {"type": "string", "pattern": "^[0-9]{3}-[0-9]{4}(R[0-9]+)?$"},
                 "quantity": {"type": "integer", "minimum": 1, "maximum": 10000},
-                "unit": {"enum": ["und", "m"]},
+                "unit": {"enum": ["und", "m"], "description": "Use und for the listed sale unit, including a pack, and m for whole metres."},
                 "url": {
                   "type": "string",
                   "maxLength": 320,

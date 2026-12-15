@@ -1,10 +1,11 @@
 """Decode public search results. Never evaluate scripts or return form state to a caller."""
 from dataclasses import dataclass, field
+from decimal import Decimal
 import json
 import re
 from xml.etree import ElementTree as ET
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 
 from rules import price_eur
 from search import Page
@@ -124,10 +125,12 @@ def result_fields(form) -> dict:
     return fields
 
 
+GROUPS = {"special": "BEST_CHOICES", "stores": "WAREHOUSE", "brands": "BRAND", "categories": "CATEGORY"}
+
+
 def facets(form):
-    groups = {"BEST_CHOICES": "special", "WAREHOUSE": "stores", "BRAND": "brands", "CATEGORY": "categories"}
     result = {}
-    for key, name in groups.items():
+    for name, key in GROUPS.items():
         group = form.find(id="filter-group-body-static-" + key)
         if not group:
             continue
@@ -149,9 +152,10 @@ class Listing:
     facets: dict
     state: str = field(repr=False)
     next_fields: dict | None = field(repr=False)
+    form: Tag = field(repr=False)
 
 
-def parse_listing(body: str, query: str, *, more: bool = False) -> Listing:
+def decode_updates(body: str):
     if "<!DOCTYPE" in body or "<!ENTITY" in body:
         raise ValueError("invalid_partial_response")
     try:
@@ -162,11 +166,22 @@ def parse_listing(body: str, query: str, *, more: bool = False) -> Listing:
         raise ValueError("invalid_partial_response")
     updates = {node.get("id", ""): node.text or "" for node in root.findall("./changes/update")}
     state = next((v for k, v in updates.items() if STATE in k), "")
+    if not state:
+        raise ValueError("state_missing")
+    return updates, state
+
+
+def parse_listing(body: str, query: str, *, more: bool = False) -> Listing:
+    updates, state = decode_updates(body)
     fragment = updates.get("resultList" if more else "content")
-    if not state or not fragment:
+    if not fragment:
         raise ValueError("missing_update")
     soup = BeautifulSoup(fragment, "html.parser")
     form = soup.find("form", id="resultList", action=FORM_ROUTE)
+    return read_listing(form, query, state)
+
+
+def read_listing(form, query, state="") -> Listing:
     grid = form.find(id="resultList:products-pn-flat") if form else None
     if not grid or grid.get("data-search-q") != query:
         raise ValueError("unverified_query")
@@ -174,7 +189,10 @@ def parse_listing(body: str, query: str, *, more: bool = False) -> Listing:
     count = text(counter.select_one(".showing-products__count")) if counter else ""
     if re.fullmatch(r"[0-9]+(?:\.[0-9]{3})*", count):
         total = int(count.replace(".", ""))
-    elif "não encontrámos o produto" in text(counter).casefold():
+    elif match := re.search(r"^Total\s*([0-9.]+)\s*produtos?", text(counter), re.I):
+        total = int(match[1].replace(".", ""))
+    elif any(phrase in text(counter).casefold() for phrase in
+             ("não encontrámos o produto", "nenhum produto corresponde aos filtros")):
         total = 0
     else:
         raise ValueError("missing_result_count")
@@ -198,4 +216,94 @@ def parse_listing(body: str, query: str, *, more: bool = False) -> Listing:
         if not re.fullmatch(r"resultList:[A-Za-z0-9_:.-]+", source):
             raise ValueError("invalid_pagination_control")
         fields = {**partial(source, "resultList", state), source: source, **result_fields(form)}
-    return Listing(Page(products, total, fields is not None), facets(form), state, fields)
+    return Listing(Page(products, total, fields is not None), facets(form), state, fields, form)
+
+
+SORTS = {"relevance": "RELEVANCE", "newest": "ARRIVED_DATE_DESC", "price_asc": "PRICE_ASC",
+         "price_desc": "PRICE_DESC", "best_selling": "SALES_DESC"}
+
+
+def change_fields(listing, group, values):
+    """Submit only the selected control, using its current generated ID and render targets."""
+    if group == "sort":
+        control = listing.form.select_one('select[name$=":sortMenu_input"]')
+        if not control or values not in {o.get("value") for o in control.select("option")}:
+            raise ValueError("unsupported_sort")
+    else:
+        panel = listing.form.find(id="filter-group-body-static-" + GROUPS[group])
+        controls = {c["value"]: c for c in panel.select('input[type="checkbox"][name][value]')} if panel else {}
+        if not values or not set(values).issubset(controls):
+            raise ValueError("unknown_" + group + "_filter")
+        control = controls[values[0]]
+        if any(controls[v]["name"] != control["name"] for v in values):
+            raise ValueError("inconsistent_facet")
+    name = control["name"]
+    source = name.removesuffix("_input") if group == "sort" else name
+    config = control.get("onchange", "")
+    render = re.search(r'\bu:"([a-zA-Z0-9_:, -]+)"', config)
+    if not render or not source.startswith("resultList:") or f's:"{source}"' not in config:
+        raise ValueError("unknown_control")
+    targets = render[1].replace(",", " ").split()
+    if not all(t.startswith("resultList:") for t in targets):
+        raise ValueError("unknown_target")
+    return {**partial(source, " ".join(targets), listing.state),
+            "jakarta.faces.behavior.event": "change", "jakarta.faces.partial.event": "change",
+            name: values, "resultList_SUBMIT": "1"}
+
+
+def apply_change(listing, body, query, group, values):
+    updates, state = decode_updates(body)
+    if "resultList" in updates:
+        return parse_listing(body, query, more=True)
+    required = {"resultList:products-pn-flat", "resultList:counter-results", "resultList:pagination-pn"}
+    if not required.issubset(updates):
+        raise ValueError("incomplete_filter_update")
+    form = listing.form
+    for target in (*required, "resultList:filters:bb"):
+        if target not in updates:
+            continue
+        old = form.find(id=target)
+        replacement = BeautifulSoup(updates[target], "html.parser").find(id=target)
+        if old is None or replacement is None:
+            raise ValueError("missing_filter_fragment")
+        old.replace_with(replacement)
+    if group == "sort":
+        # The select is outside the fragments refreshed by a sort event.
+        for option in form.select('select[name$=":sortMenu_input"] option'):
+            if option.get("value") == values:
+                option["selected"] = "selected"
+            else:
+                option.attrs.pop("selected", None)
+    return read_listing(form, query, state)
+
+
+def refinements(filters, sort):
+    if set(filters) - {"on_sale", "in_stock", "stores", "brands", "categories"}:
+        raise ValueError("unsupported_filter")
+    special = [key.replace("_", "-") for key in ("on_sale", "in_stock") if filters.get(key)]
+    if special:
+        yield "special", special
+    for group in ("stores", "brands", "categories"):
+        if filters.get(group):
+            yield group, filters[group]
+    if sort != "relevance":
+        if sort not in SORTS:
+            raise ValueError("unsupported_sort")
+        yield "sort", SORTS[sort]
+
+
+def verify_refinements(listing, filters, sort):
+    for group, values in refinements(filters, sort):
+        if group == "sort":
+            selected = listing.form.select_one('select[name$=":sortMenu_input"] option[selected]')
+            if not selected or selected.get("value") != values:
+                raise ValueError("sort_unconfirmed")
+            if sort.startswith("price_"):
+                prices = [Decimal(p["listing_price_eur"])
+                          for p in listing.page.products if p["listing_price_eur"]]
+                if prices != sorted(prices, reverse=sort == "price_desc"):
+                    raise ValueError("sort_unconfirmed")
+        else:
+            actual = {f["value"] for f in listing.facets.get(group, []) if f["selected"]}
+            if set(values) != actual:
+                raise ValueError("unconfirmed_" + group + "_filter")
