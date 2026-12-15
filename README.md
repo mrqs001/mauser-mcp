@@ -77,7 +77,7 @@ A batch API could answer “Can I pick up everything for this build in Porto tod
 
 ## Access and tests
 
-The [direct client](transport.py) uses `curl_cffi` with the Chrome profile and proxies disabled. Each call opens a fresh anonymous session. The server keeps no catalogue, price cache, cookies across calls or saved searches. Only public Mauser pages and the site's search form are requested. Images and documents are returned as links. An HTTP denial, challenge or rate limit stops further requests in that operation. A basket keeps completed lines and marks remaining products unchecked.
+Each MCP request uses a fresh anonymous session. The server keeps no catalogue, price cache, cookies across calls or saved searches. Only public Mauser pages and the site's search form are requested. Images and documents are returned as links. An HTTP denial, challenge or rate limit stops further requests in that operation. A basket keeps completed lines and marks remaining products unchecked.
 
 Run the offline suite with synthetic data.
 
