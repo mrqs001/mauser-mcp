@@ -20,9 +20,10 @@ An unofficial, read-only MCP design for turning an electronics project into a sh
 | [Website audit](WEBSITE.md) | Historical coverage measurements and real catalogue edge cases |
 | [Server design](DESIGN.md) | Live request flow, product fields, failure handling and agent workflow |
 | [Tool definitions](tools.json) | Proposed input schemas for six read-only tools |
+| [Search logic](search.py) | Bounded pagination, duplicate handling and optional query suggestions |
 | [Shopping list](shopping.py) and [pricing rules](rules.py) | Executable multi-item calculation with an injected product reader |
 
-**Implementation status** · The calculation and tool contracts are tested. The Mauser reader and MCP transport still need implementation. A direct HTTPS probe of search and product routes received HTTP 403 in the development environment. The public web reader could display product pages. A denied request has to produce an explicit availability error.
+**Implementation status** · The search and shopping-list logic are tested with synthetic inputs. The Mauser reader and MCP transport still need implementation. Direct requests to search, product and autocomplete routes received HTTP 403 in the development environment. The public web reader could display product pages. The autocomplete response format remains unverified, so suggestions are disabled by default.
 
 ## Offline tests
 

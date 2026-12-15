@@ -29,6 +29,24 @@ For every response identify the source, UTC observation time, warnings and any p
 
 ## Search and pagination
 
+[Search logic](search.py) operates on verified, normalized result fragments. A future site reader supplies the first page after applying filters and a `more()` callback bound to the same live session. Callers use the existing `search_products` tool. They never supply form data or choose internal routes.
+
+### Autocomplete
+
+The [autocomplete example](https://mauser.pt/api/search/autocomplete?q=shel) is a candidate for spelling and model-name hints. Keep the optional callback disabled until the response format and normal empty response are verified. Test a partial word, a complete manufacturer code, a Mauser reference and a miss before enabling it.
+
+Once verified, call it at most once after a successful unfiltered, relevance-ordered first search with an explicit total of zero. This avoids an extra request on every successful product lookup. A filtered miss may simply mean a store lacks stock. Never loosen those constraints silently. Keep up to five short, distinct hints in `query_suggestions`. Leave `products` and `total` unchanged. The agent may choose to issue a fresh search for a suggested term.
+
+The reader must distinguish malformed responses, challenges and denials from valid empty results. Stop on access denial. Never use autocomplete to recover from a denied search or to infer price, stock or the full result count.
+
+### More results
+
+Opening [index.xhtml](https://mauser.pt/index.xhtml) with a plain GET resolved to the homepage during review. For a live “Mostrar Mais” action, use the result form's current POST action only after checking its origin and route. The observed action is `/index.xhtml`. Carry forward the form's current view state, the discovered pagination control and the partial update targets. Preserve filters, sorting and cookies within the invocation. Parse the returned update, refresh state and re-discover the next control before another POST. Abort on an expired view, missing result fragment, login redirect or challenge. Never hard-code generated control IDs.
+
+Accept both accumulated and incremental card lists. [Synthetic tests](tests/test_search.py) cover both shapes because the live update bodies have not been verified. Merge by exact SKU in first-seen order and replace repeated card values with the newest ones. Stop as soon as the requested window is available. If no new SKU appears, the total changes, the control disappears prematurely or the three-update budget is exhausted, surface a partial result and warning. Do not retry the same cursor indefinitely.
+
+### Reader requirements
+
 - Start from the live search page with the current query. Scope candidates to the result container. Treat a card's stock as a hint. Preserve model distinctions, voltage, connector gender and package counts. Never treat a fuzzy match or an alternative SKU as the requested product.
 - Discover facet names and values from the page. Return `{value,label,count,selected}` for each option. Validate submitted tokens against this response. Verify that every requested filter and sort was applied. Return an explicit unsupported-filter error when the site cannot apply it.
 - Rebuild any necessary view state within the invocation. Discover live form controls by label and decoded configuration. Use the same session for its partial updates and replace the returned form fragments and state. Discard forms, cookies and response bodies at the end of the invocation. Never execute scripts or return raw session data.

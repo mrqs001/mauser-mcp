@@ -61,6 +61,8 @@ These totals overlap. A brand facet can also encompass products outside a simila
 
 ## Technical evidence and remaining limits
 
+The supplied [autocomplete URL](https://mauser.pt/api/search/autocomplete?q=shel) returned a Cloudflare HTML challenge with HTTP 403 to both a command-line client and an isolated Brave Origin session. The web reader could not retrieve the prefix, reference `095-5996`, model code `K130-V11` or product-name queries. No response keys, content type for a successful response, matching rules or result limits were confirmed. A plain GET of [index.xhtml](https://mauser.pt/index.xhtml) redirected to the homepage. The recorded form submissions below provide separate evidence for the pagination route.
+
 The July 2026 protocol audit covered one retained full catalogue HTML response. The capture has 748 requests across five page states. Of these, 455 went to the CDN and 232 to the main site. Fourteen were XML responses from `POST /index.xhtml`. The 14 response bodies are absent from this capture. Only request fields, response metadata and the retained HTML support the conclusions below. No cookies or request bodies are included here.
 
 - The retained leaf page yielded 16 parsed references against a declared 16, seven stores, seven brands, two category tokens and five sort choices. The sorts were relevance, new arrivals, ascending price, descending price and best sellers.
