@@ -71,7 +71,9 @@ Pass this to `check_bom` for an [M5Stack Dial](https://mauser.pt/095-5996) and a
 
 ## A suggestion for Mauser.pt
 
-“Can I pick up everything for this build in Porto today?” is a question an AI agent could answer in one request. A useful next step after [autocomplete](https://mauser.pt/api/search/autocomplete?q=shel) would be a documented, read-only API that accepts a list of SKUs and quantities and returns VAT-inclusive prices, order multiples, discounts and timestamped stock by store. Agents could then give shoppers a reliable list with far fewer page requests.
+Please explicitly allow low-volume, read-only automated requests from AI agents helping shoppers. In [our tests](WEBSITE.md#december-search-captures), even a single autocomplete request returned HTTP 403. Publishing which endpoints agents can use, how to identify themselves and what rate limits to follow would make access more predictable.
+
+A batch API could answer “Can I pick up everything for this build in Porto today?” in one request. Given SKUs and quantities, it could return VAT-inclusive prices, order multiples, discounts and timestamped stock by store.
 
 ## Access and tests
 
