@@ -27,25 +27,33 @@ def stock(label: str) -> tuple[str, int | None]:
     return "unknown", None
 
 
-def quote_line(requested: int, step: int, tiers: dict[int, Decimal],
-               availability: tuple[str, int | None]) -> dict:
-    """Illustrate a single verified SKU/unit after merging requests. No shipping or checkout."""
-    if requested < 1 or step < 1 or 1 not in tiers or any(k < 1 or not v.is_finite() or v < 0 for k, v in tiers.items()):
+def order_quantity(requested: int, step: int) -> int:
+    if type(requested) is not int or type(step) is not int or requested < 1 or step < 1:
         raise ValueError("invalid_sales_terms")
-    ordered = ((requested + step - 1) // step) * step
+    return ((requested + step - 1) // step) * step
+
+
+def coverage(ordered: int, availability: tuple[str, int | None]) -> str:
+    state, qty = availability
+    if state == "available" and type(qty) is int and qty >= 0:
+        return "enough" if qty >= ordered else "short"
+    if state == "unavailable":
+        return "short"
+    if state == "special_order":
+        return "special_order"
+    return "unknown"
+
+
+def quote_line(requested: int, step: int, tiers: dict[int, Decimal]) -> dict:
+    """Price a confirmed VAT-inclusive EUR sale unit, independently of stock."""
+    ordered = order_quantity(requested, step)
+    if 1 not in tiers or any(type(k) is not int or k < 1 or not v.is_finite() or v < 0
+                             for k, v in tiers.items()):
+        raise ValueError("invalid_sales_terms")
     threshold = max(n for n in tiers if n <= ordered)
     price = tiers[threshold]
-    state, qty = availability
-    if state == "available" and qty is not None:
-        coverage = "enough" if qty >= ordered else "short"
-    elif state == "unavailable":
-        coverage = "short"
-    elif state == "special_order":
-        coverage = "special_order"
-    else:
-        coverage = "unknown"
     return {
         "requested": requested, "order_quantity": ordered, "extra": ordered - requested,
         "tier_from": threshold, "unit_price_eur": str(price),
-        "line_eur": str(price * ordered), "coverage": coverage,
+        "line_eur": str(price * ordered),
     }

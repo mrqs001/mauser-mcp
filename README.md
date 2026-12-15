@@ -1,34 +1,32 @@
-# Mauser MCP · design and catalogue audit
+# Mauser MCP · live parts sourcing
 
-An unofficial, read-only design for sourcing electronics at [Mauser.pt](https://mauser.pt/). A useful first question is “Can I buy all the parts for a USB desk dial at one store, and what would I pay?”
+An unofficial, read-only MCP design for turning an electronics project into a shopping list at [Mauser.pt](https://mauser.pt/).
 
-**Status** · The site audit, proposed MCP tool definitions and offline experiments are ready. This repository does not run a live MCP server. It includes no retailer catalogue, account access or checkout integration.
+**The design calls Mauser on demand for every search and stock check.** There is no catalogue download, local product index, background sync or cross-request price cache. An agent can keep the shopping list in the user's project. The server discards its working data when each call finishes.
 
-## Why separate discovery from stock checks?
+## From a project idea to a list
 
-The published sitemap contained **44,602 distinct product references** in the 15 December 2026 audit. The words in the URLs are enough to find many candidates locally. Opening the individual product page lets an assistant check whether the price is per metre, how many units a store has and which manufacturer code matches the part.
+> I want a USB desk robot with a rotating screen, a printed enclosure and minimal soldering. I own a printer and filament. Can I get everything else from one shop for under €60?
 
-For example, the [M5Stack Dial](https://mauser.pt/095-5996/m5stack-dial-v1-1-botao-rotativo-inteligente-com-m5stamps3a-e-ecra-tatil-redondo-1-28) and [USB-A to USB-C data cable](https://mauser.pt/047-6021/ugreen-60126-cabo-usb-a-usb-c-quick-charge-18w-480mbps-revestido-a-nylon-1-metro) showed €36.60 and €8.00 in separate page observations. That makes **€44.60** including displayed VAT, before delivery. The pages indicated positive online counts for both. Lisboa showed two cables and zero Dials. A pickup request there would have failed even though a simple online stock filter looked promising. Always recheck the selected channel.
+1. The agent turns the brief into requirements, identifies what the user already owns and separates required parts from optional upgrades.
+2. It searches Mauser, opens promising product pages and checks dimensions, interfaces, power, package contents and links to manufacturer documentation. A USB cable needs a data rating for this example. The agent should confirm the PC connector.
+3. It submits the chosen references and quantities to `check_bom`. Every distinct reference gets a fresh detail check. The response distinguishes online availability from each store, applies sales multiples and discounts and reports missing information.
+4. The agent returns a linked shopping list with a reason for each part, quantity, unit and line prices, VAT basis, subtotal, pickup options, missing parts, assumptions and proposed alternatives. It should recheck any replacement. A full basket means enough stock for the listed references. The agent still has to verify that the design works.
 
-| Start here | What you get |
+## What exists here
+
+| File | Purpose |
 | --- | --- |
-| [Website audit](WEBSITE.md) | Coverage, real product edge cases, observed form behaviour and access limits |
-| [MCP design](DESIGN.md) | Tool contracts, data flow, failure handling and implementation order |
-| [Proposed tools/list response](tools.json) | Six tool descriptions, input schemas and read-only annotations |
-| [Sitemap experiment](audit.py) | Local reference lookup and candidate search, with no network calls |
-| [Pricing and inventory examples](rules.py) | Exact decimal arithmetic, sales multiples and Portuguese stock labels |
+| [Website audit](WEBSITE.md) | Historical coverage measurements and real catalogue edge cases |
+| [Server design](DESIGN.md) | Live request flow, product fields, failure handling and agent workflow |
+| [Tool definitions](tools.json) | Proposed input schemas for six read-only tools |
+| [Shopping list](shopping.py) and [pricing rules](rules.py) | Executable multi-item calculation with an injected product reader |
 
-## Reproduce the offline experiment
+**Implementation status** · The calculation and tool contracts are tested. The Mauser reader and MCP transport still need implementation. A direct HTTPS probe of search and product routes received HTTP 403 in the development environment. The public web reader could display product pages. A denied request has to produce an explicit availability error.
 
-Use Python 3.11 or newer. The audit uses the standard library. If you have local copies of the three XML files linked from the [sitemap index](https://mauser.pt/sitemap.xml), put them in a private directory as `products.xml`, `categories.xml` and `brands.xml`. Review [Mauser’s terms](https://mauser.pt/termos-e-condicoes) before using or retaining the data.
+## Offline tests
 
-```sh
-python3 audit.py /path/to/private-directory 'M5Stack Dial' 'K130-V11' 'SG90' '095-2178R1'
-```
-
-The result contains aggregate counts and up to five URLs per query. In the reviewed snapshot the four queries returned 1, 0, 4 and 1 candidates respectively. The second query is an example of a legitimate manufacturer identifier absent from the slug index. The experiment deliberately omits price and stock.
-
-### Run the tests without a catalogue
+Use Python 3.11 or newer. These tests use synthetic observations and require no website connection.
 
 ```sh
 python3 -m venv .venv
@@ -36,8 +34,6 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-The tests use synthetic records. They exercise strict reference matching, Portuguese price and inventory parsing, sales multiples and tiers, URL rejection and the six proposed MCP input schemas. They make no requests to Mauser.
+The tests cover repeat calls with changing inventory, exact references and variants, duplicate lines, order multiples, discounts, per-store shortages, missing quantities, invalid URLs, partial failures and the proposed input schemas.
 
-## Scope of a public release
-
-Keep the integration local, deterministic and opt-in. Ask Mauser about supported programmatic access and acceptable reuse before running a shared service. Keep generated indexes, screenshots, full product descriptions, manuals, cookies and network captures out of source control. This independent project does not claim endorsement by Mauser.
+The project has no account, checkout or automatic ordering features. Keep retailer content, personal settings and HTTP captures out of source control.

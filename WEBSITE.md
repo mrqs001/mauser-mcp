@@ -2,7 +2,9 @@
 
 Reviewed 15 December 2026. All counts describe observations. Page captures came from different times, so a price, quantity or ranking can differ on the next visit.
 
-## What an assistant can discover
+## Historical coverage study
+
+The sitemap counts below were measured once during research. The proposed server works entirely from live searches and detail pages. It has no sitemap dependency.
 
 [Mauser's robots file](https://mauser.pt/robots.txt) points to a [sitemap index](https://mauser.pt/sitemap.xml). I fetched the three published XML documents and parsed the primary Portuguese `loc` in each URL record. Alternate-language links and image locations refer to the same entry. Counting them as products would inflate coverage.
 
@@ -24,7 +26,7 @@ The product feed supplies no price, available quantity, sales unit, verified man
 
 ### Where to look for parts
 
-The [homepage](https://mauser.pt/) displayed 22 department links. The category sitemap has an additional first-level `/peliculas` path. Across the tree, 34 paths had no immediate parent URL in that file. Within the Maker prefix there were 118 paths including the root and 25 direct children. A menu can also point outside its own subtree. Following Servos from [Maker → Motors](https://mauser.pt/desenvolvimento-e-maker/motores) led to [Electronics → Motors → Servos](https://mauser.pt/eletronica/motores/servos). Store both direct menu relationships and sitemap path structure.
+The [homepage](https://mauser.pt/) displayed 22 department links. The category sitemap has an additional first-level `/peliculas` path. Across the tree, 34 paths had no immediate parent URL in that file. Within the Maker prefix there were 118 paths including the root and 25 direct children. A menu can also point outside its own subtree. Following Servos from [Maker → Motors](https://mauser.pt/desenvolvimento-e-maker/motores) led to [Electronics → Motors → Servos](https://mauser.pt/eletronica/motores/servos). Follow the links the current menu supplies, even when they cross departments.
 
 | Shopping intent | Destination | Page total observed |
 | --- | --- | ---: |
@@ -59,13 +61,12 @@ These totals overlap. A brand facet can also encompass products outside a simila
 
 ## Technical evidence and remaining limits
 
-I separately checked a private July 2026 capture and ran the existing parser on its one retained full catalogue HTML response. The capture has 748 requests across five page states. Of these, 455 went to the CDN and 232 to the main site. Fourteen were XML responses from `POST /index.xhtml`. The 14 response bodies are absent from this capture. Only request fields, response metadata and the retained HTML support the conclusions below. No cookies or request bodies are included here.
+The July 2026 protocol audit covered one retained full catalogue HTML response. The capture has 748 requests across five page states. Of these, 455 went to the CDN and 232 to the main site. Fourteen were XML responses from `POST /index.xhtml`. The 14 response bodies are absent from this capture. Only request fields, response metadata and the retained HTML support the conclusions below. No cookies or request bodies are included here.
 
 - The retained leaf page yielded 16 parsed references against a declared 16, seven stores, seven brands, two category tokens and five sort choices. The sorts were relevance, new arrivals, ascending price, descending price and best sellers.
 - The recorded browser sent Jakarta Faces partial form requests with view state, source, execute and render targets. Four "more" requests showed growing response sizes from 331,650 to 754,694 bytes. A slider submission changed the lower bound and two checkbox submissions toggled the stock token. Sizes alone cannot prove the contents of those XML updates.
-- The existing client starts search with `/search?q=…`, supports product JSON-LD and reads HTML for further details. I could review those paths in code. Neither text search nor current JSON-LD coverage was independently confirmed from raw live HTML. I found no documented public shopping API in the sources checked.
-- The configured connector timed out on a Dial search and a category request. A separate standard HTTPS request received 403 on the supplied Maker page, while the public web reader could display it. The published sitemap files were readable. A successful sitemap refresh says nothing about reachability of live detail or search routes.
-- Offline reproduction exposed faulty two-decimal truncation, suffix loss, and substring matching where `Sem stock` incorrectly becomes available and `Ver stock (51 unidades online)` becomes unavailable. The prototype also rejects the supplied category query string, ties “more” to a generated component ID and expects HTML-escaped quotes after the HTML parser has already decoded them. These are regression targets for a future implementation.
+- Direct HTTPS probes of search and product detail routes both returned HTTP 403 from the development machine. The public web reader could display product pages with online and store-level quantities. Search access and the HTML reader require independent integration checks. A failed request cannot establish that an item is unavailable.
+- The synthetic tests guard against two-decimal truncation, suffix loss and substring matching where `Sem stock` could be mistaken for an available item. They also cover missing quantities, duplicate lines and stock changing between calls.
 
 ## Publication boundary
 

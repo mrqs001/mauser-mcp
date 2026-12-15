@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "search_products",
-      "description": "Find candidates by full Mauser reference or words in the Portuguese URL index. Use site mode for live facets and listing filters. An index miss is inconclusive.",
+      "description": "Search Mauser.pt now by description, model, brand or reference. Use returned facet tokens to refine. Listing stock hints need a detail check.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
         "type": "object",
@@ -10,9 +10,7 @@
         "required": ["query"],
         "properties": {
           "query": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S"},
-          "mode": {"enum": ["index", "site"], "default": "index"},
           "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8},
-          "cursor": {"type": "string", "minLength": 1, "maxLength": 256},
           "filters": {
             "description": "Use values returned in the site facets. A store facet alone cannot confirm a quantity.",
             "type": "object",
@@ -25,24 +23,34 @@
               "on_sale": {"type": "boolean"}
             }
           },
-          "sort": {"enum": ["relevance", "newest", "price_asc", "price_desc", "best_selling"]}
+          "sort": {"enum": ["relevance", "newest", "price_asc", "price_desc", "best_selling"]},
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 72,
+            "default": 0,
+            "description": "Re-run the search from the live first page and skip this many distinct results."
+          }
         },
         "$defs": {
-          "facet": {"type":"array", "minItems":1, "maxItems":5, "uniqueItems":true, "items":{"type":"string", "minLength":1, "maxLength":100}}
-        },
-        "if": {"anyOf": [{"required": ["filters"]}, {"required": ["sort"]}]},
-        "then": {"required": ["mode"], "properties": {"mode": {"const": "site"}}}
+          "facet": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1, "maxLength": 100}
+          }
+        }
       }
     },
     {
       "name": "list_categories",
-      "description": "Discover top-level categories or indexed paths under a returned parent. A path hierarchy can omit cross-links from the live menu.",
-      "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
+      "description": "Read the current Mauser menu or the child links of a category, including links across departments.",
+      "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
-        "type": "object", "additionalProperties": false,
-        "properties": {
-          "parent": {"type": "string", "pattern": "^(/[a-zA-Z0-9-]+){1,6}$", "maxLength": 240}
-        }
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {"parent": {"type": "string", "pattern": "^(/[a-zA-Z0-9-]+){1,6}$", "maxLength": 240}}
       }
     },
     {
@@ -50,7 +58,9 @@
       "description": "Get one public category page with menu links, result count and filters. Use the actual path returned by the menu, even if it is in another department.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
-        "type": "object", "additionalProperties": false, "required": ["path"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path"],
         "properties": {
           "path": {"type": "string", "pattern": "^(/[a-zA-Z0-9-]+){1,6}$", "maxLength": 240},
           "page": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 1}
@@ -59,45 +69,63 @@
     },
     {
       "name": "get_product",
-      "description": "Check one Mauser reference, price tiers, unit, stock channels, technical details and documentation links. Report uncertainties and fetch time.",
+      "description": "Fetch a fresh product page. Verify identity, compatibility evidence, contents, manual links, sales terms, online quantity and stock by location. Report unknowns and observation time.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
-        "type": "object", "additionalProperties": false, "required": ["sku_or_url"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sku_or_url"],
         "properties": {
-          "sku_or_url": {"type": "string", "maxLength": 320, "pattern": "^(https://mauser\\.pt/[0-9]{3}-[0-9]{4}(R[0-9]+)?/[a-zA-Z0-9-]+|[0-9]{3}-[0-9]{4}(R[0-9]+)?)$"}
+          "sku_or_url": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^(https://mauser\\.pt/[0-9]{3}-[0-9]{4}(R[0-9]+)?/[a-zA-Z0-9-]+|[0-9]{3}-[0-9]{4}(R[0-9]+)?)$"
+          }
         }
       }
     },
     {
       "name": "check_bom",
-      "description": "Estimate a bill of materials with exact references and one fulfilment channel. Quantities use Mauser sales units, including packs or whole metres. No purchases or substitutions.",
+      "description": "Recheck a shopping list live. Merge duplicate references, apply order multiples and price tiers, and find which individual stores and online channel can supply the entire list. Purchases and substitutions are excluded.",
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {
-        "type": "object", "additionalProperties": false, "required": ["lines", "channel"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["lines"],
         "properties": {
           "lines": {
-            "type": "array", "minItems": 1, "maxItems": 12,
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
             "items": {
-              "type": "object", "additionalProperties": false, "required": ["sku", "quantity", "unit"],
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["sku", "quantity", "unit"],
               "properties": {
                 "sku": {"type": "string", "pattern": "^[0-9]{3}-[0-9]{4}(R[0-9]+)?$"},
                 "quantity": {"type": "integer", "minimum": 1, "maximum": 10000},
-                "unit": {"enum": ["und", "m"]}
+                "unit": {"enum": ["und", "m"]},
+                "url": {
+                  "type": "string",
+                  "maxLength": 320,
+                  "pattern": "^https://mauser\\.pt/[0-9]{3}-[0-9]{4}(R[0-9]+)?/[a-zA-Z0-9-]+$",
+                  "description": "Optional exact product URL from a search result. Must match sku."
+                }
               }
             }
           },
-          "channel": {"enum": ["online", "store"]},
+          "channel": {"enum": ["all", "online", "store"], "default": "all"},
           "store": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "\\S"}
         },
-        "if": {"properties": {"channel": {"const": "store"}}},
+        "if": {"properties": {"channel": {"const": "store"}}, "required": ["channel"]},
         "then": {"required": ["store"]},
         "else": {"not": {"required": ["store"]}}
       }
     },
     {
       "name": "mauser_status",
-      "description": "Read local index age and the last known site result. Does not probe the site or disclose network configuration.",
-      "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
+      "description": "Check the public homepage on demand. State which route was tested. A reachable homepage does not guarantee working search or product pages.",
+      "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true},
       "inputSchema": {"type": "object", "additionalProperties": false}
     }
   ]
